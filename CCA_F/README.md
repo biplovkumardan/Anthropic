@@ -1,6 +1,6 @@
 # Claude Certified Architect - Foundations: Prep Exercises
 
-This folder contains three introductory notebooks for practicing the core concepts used in Claude API applications: creating an API client, sending chat messages, preserving conversation history, and building an interactive chatbot. The notebooks currently use the Groq Python SDK with `openai/gpt-oss-120b`; the request structure demonstrates the same chat-completion concepts as an Anthropic-style architecture preparation exercise.
+This folder contains seven introductory notebooks for practicing core concepts used in LLM applications: creating an API client, sending chat messages, preserving conversation history, building an interactive chatbot, using system prompts and temperature, streaming responses, and requesting structured JSON. The notebooks currently use the Groq Python SDK with `openai/gpt-oss-120b`; the request structure demonstrates chat-completion concepts as part of an Anthropic-style architecture preparation exercise.
 
 ## Prerequisites
 
@@ -29,6 +29,7 @@ The notebooks follow the same basic flow:
 3. Create a Groq API client.
 4. Send a list of role-based messages to a chat model.
 5. Read the generated response from `choices[0].message.content`.
+6. Optionally control the assistant with a system prompt, adjust temperature, stream response chunks, or request structured JSON.
 
 The `role` values identify who produced each message:
 
@@ -256,6 +257,209 @@ For a normal prompt, the notebook:
 
 ---
 
+## 004 - System Prompts
+
+**Notebook:** [004_System prompts.ipynb](./004_System%20prompts.ipynb)
+
+### Purpose
+
+This notebook shows how a system prompt can guide an assistant's behavior across a conversation. Its example uses an interactive math-tutor chatbot that is instructed to help solve problems step by step.
+
+### Major Code
+
+#### 1. Add an optional system prompt to the chat helper
+
+The `chat()` helper accepts a `system` argument and inserts it before the user and assistant messages:
+
+```python
+def chat(messages, system=None):
+    request_messages = list(messages)
+    if system:
+        request_messages.insert(0, {"role": "system", "content": system})
+```
+
+#### 2. Set the assistant's behavior
+
+The notebook defines the tutor instructions and passes them to `chat()` on each turn:
+
+```python
+system = """
+You are a patient math tutor. Help to solve the problem in the shortest steps possible.
+"""
+
+answer = chat(messages, system=system)
+```
+
+The interactive loop stores both user and assistant messages so each request can include the conversation history.
+
+### Important Concepts
+
+- **System prompt:** Provides high-level instructions that guide the assistant's responses.
+- **Per-request context:** The system message is added to each API request; the application still sends conversation history explicitly.
+- **Interactive chat:** The loop continues until the user enters `exit` or `quit`.
+
+---
+
+## 005 - Temperature
+
+**Notebook:** [005_Temperature.ipynb](./005_Temperature.ipynb)
+
+### Purpose
+
+This notebook demonstrates how the `temperature` parameter influences variation in generated responses. It uses the same business-idea prompt with low and higher temperature settings.
+
+### Major Code
+
+#### 1. Add temperature to the chat helper
+
+The helper defaults to a low temperature and passes the selected value to the API:
+
+```python
+def chat(messages, system=None, temperature=0.0):
+    chat_completion = client.chat.completions.create(
+        messages=messages,
+        max_tokens=1000,
+        model="openai/gpt-oss-120b",
+        temperature=temperature,
+    )
+```
+
+#### 2. Compare two temperature settings
+
+The notebook sends a similar prompt with `temperature=0.0` and `temperature=1.0` to compare the responses:
+
+```python
+answer = chat(messages, temperature=0.0)
+print(answer)
+```
+
+### Important Concepts
+
+- **Lower temperature:** Usually favors more predictable, less varied token choices.
+- **Higher temperature:** Usually increases variation in generated responses.
+- **Not a guarantee of repeatability:** Temperature affects sampling; it does not guarantee identical outputs across requests.
+
+---
+
+## 006 - Response Streaming
+
+**Notebook:** [006_Response Streaming.ipynb](./006_Response%20Streaming.ipynb)
+
+### Purpose
+
+This notebook demonstrates streaming a response as it is generated rather than waiting for the complete response. It shows the raw stream events, printing text deltas, and collecting the deltas into a final string.
+
+### Major Code
+
+#### 1. Enable streaming
+
+Set `stream=True` in the chat-completion request. The returned object is an iterator of chunks:
+
+```python
+stream = client.chat.completions.create(
+    messages=messages,
+    max_tokens=1000,
+    model="openai/gpt-oss-120b",
+    temperature=0.5,
+    stream=True,
+)
+```
+
+#### 2. Print text as it arrives
+
+Each chunk may contain a text delta. Check that the content is not `None` before printing:
+
+```python
+for event in stream:
+    if event.choices[0].delta.content is not None:
+        print(event.choices[0].delta.content, end="")
+```
+
+#### 3. Collect the complete response
+
+Append each non-empty text delta and join the parts after the stream finishes:
+
+```python
+response_parts = []
+
+for chunk in stream:
+    text = chunk.choices[0].delta.content
+    if text:
+        response_parts.append(text)
+
+final_message = "".join(response_parts)
+```
+
+### Important Concepts
+
+- **Streaming:** `stream=True` returns incremental chunks rather than one completed message.
+- **Text deltas:** Generated text is available through `chunk.choices[0].delta.content`.
+- **Final response:** Joining the text deltas produces a complete string suitable for display or storage.
+- **Chunk content can be empty:** A chunk may contain metadata or no text, so check the delta before using it.
+
+---
+
+## 007 - Structured Data and Stop Sequence
+
+**Notebook:** [007_Structured Data and Stop Sequence.ipynb](./007_Structured%20Data%20and%20Stop%20Sequence.ipynb)
+
+### Purpose
+
+This notebook demonstrates two ways to request JSON output: a strict JSON Schema for student records and JSON Object Mode for a more flexible employee-data example. The shared `chat()` helper also accepts optional stop sequences.
+
+### Major Code
+
+#### 1. Pass optional request parameters
+
+The helper adds `stop` and `response_format` to the Groq request only when they are provided:
+
+```python
+request_params = {}
+if stop_sequences:
+    request_params["stop"] = stop_sequences
+if response_format is not None:
+    request_params["response_format"] = response_format
+
+chat_completion = client.chat.completions.create(
+    messages=request_messages,
+    model="openai/gpt-oss-120b",
+    **request_params,
+)
+```
+
+#### 2. Request JSON that follows a schema
+
+The student example supplies a strict JSON Schema describing the expected `students` array and its fields. The response is then parsed and formatted:
+
+```python
+text = chat(messages, response_format=response_format)
+student_data = json.loads(text)
+print(json.dumps(student_data, indent=2))
+```
+
+#### 3. Request a flexible JSON object
+
+For the employee example, JSON Object Mode asks for valid JSON without defining every field in advance:
+
+```python
+text = chat(
+    messages,
+    response_format={"type": "json_object"},
+)
+employee_data = json.loads(text)
+```
+
+The prompt describes the desired employee fields. JSON Object Mode ensures valid JSON syntax, while a strict schema is appropriate when the application requires specific fields and types.
+
+### Important Concepts
+
+- **JSON Schema:** Defines the expected object shape and field types; strict mode enforces the declared schema for supported models.
+- **JSON Object Mode:** Requests a valid JSON object without enforcing a particular schema.
+- **Stop sequences:** The helper maps `stop_sequences` to Groq's `stop` parameter. A stop sequence ends generation when encountered, so avoid a sequence that may appear at the beginning of the desired output.
+- **Parsing:** `json.loads()` converts the response string into Python data; `json.dumps(..., indent=2)` makes it readable when printed.
+
+---
+
 ## Learning Path
 
 Study and run the notebooks in order:
@@ -263,6 +467,10 @@ Study and run the notebooks in order:
 1. **001:** Learn how to create a client and make one chat-completion request.
 2. **002:** Learn how to retain two turns using a shared message list.
 3. **003:** Learn how to turn the message pattern into a continuous interactive chatbot.
+4. **004:** Learn how system prompts guide an assistant through a conversation.
+5. **005:** Compare how low and higher temperature settings affect response variation.
+6. **006:** Stream response chunks and collect them into a complete message.
+7. **007:** Request structured JSON with a schema or JSON Object Mode, and learn how stop sequences work.
 
 The main distinction between the notebooks is scope:
 
@@ -271,3 +479,7 @@ The main distinction between the notebooks is scope:
 | 001 - Making a Request | Yes | No | No |
 | 002 - Multi-Turn Conversation | One request per turn | Yes | Two-turn example |
 | 003 - Chat Exercise | One request per turn | Yes | Continuous |
+| 004 - System Prompts | One request per turn | Yes | Continuous |
+| 005 - Temperature | Yes | No | No |
+| 006 - Response Streaming | Yes, streamed | No | No |
+| 007 - Structured Data and Stop Sequence | Yes | No | No |

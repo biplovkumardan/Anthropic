@@ -1,0 +1,11 @@
+[
+  {
+    "task": "Write a Python function that takes an AWS S3 bucket name and returns a list of object keys that have the .csv extension using boto3."
+  },
+  {
+    "task": "Create a JSON policy document that grants read-only access to all objects in a specific S3 bucket named \"example-bucket\"."
+  },
+  {
+    "task": "Write a regular expression that validates an AWS IAM role ARN of the form arn:aws:iam::account-id:role/role-name."
+  }
+]
